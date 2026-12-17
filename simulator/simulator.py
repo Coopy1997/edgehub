@@ -64,11 +64,7 @@ class SimulatedDevice:
         self._drift = self._drift * 0.995 + random.gauss(0, 0.03)
         temperature = self.temperature + self.daily_swing * cycle + self._drift
         # Warmer air holds more water, so relative humidity falls as it heats up.
-        humidity = (
-            self.humidity
-            - 1.8 * (temperature - self.temperature)
-            + random.gauss(0, 0.15)
-        )
+        humidity = self.humidity - 1.8 * (temperature - self.temperature) + random.gauss(0, 0.15)
         return {
             "temperature": round(temperature, 2),
             "humidity": round(min(max(humidity, 0), 100), 2),
@@ -102,19 +98,13 @@ async def register(device: SimulatedDevice) -> bool:
                 logger.info("Registered %s", device.device_id)
                 return True
             except httpx.HTTPError as exc:
-                logger.warning(
-                    "Could not register %s (%s), retrying", device.device_id, exc
-                )
+                logger.warning("Could not register %s (%s), retrying", device.device_id, exc)
                 await asyncio.sleep(RETRY_SECONDS)
 
 
-async def publish_reading(
-    client: aiomqtt.Client, device: SimulatedDevice, at: datetime
-) -> None:
+async def publish_reading(client: aiomqtt.Client, device: SimulatedDevice, at: datetime) -> None:
     # QoS 1 = "at least once": publish() waits until the broker confirms.
-    await client.publish(
-        f"{device.topic}/telemetry", json.dumps(device.read_sensor(at)), qos=1
-    )
+    await client.publish(f"{device.topic}/telemetry", json.dumps(device.read_sensor(at)), qos=1)
 
 
 async def publish_backlog(client: aiomqtt.Client, device: SimulatedDevice) -> None:
@@ -159,9 +149,7 @@ async def run_device(device: SimulatedDevice) -> None:
                 will=will,
             ) as client:
                 # retain=True: the broker shows the last status to late subscribers.
-                await client.publish(
-                    f"{device.topic}/status", "online", qos=1, retain=True
-                )
+                await client.publish(f"{device.topic}/status", "online", qos=1, retain=True)
                 logger.info("%s connected", device.device_id)
                 try:
                     if has_backlog:
@@ -170,14 +158,10 @@ async def run_device(device: SimulatedDevice) -> None:
                     await publish_forever(client, device)
                 except asyncio.CancelledError:
                     # A clean disconnect cancels the last will, so say goodbye ourselves.
-                    await client.publish(
-                        f"{device.topic}/status", "offline", qos=1, retain=True
-                    )
+                    await client.publish(f"{device.topic}/status", "offline", qos=1, retain=True)
                     raise
         except aiomqtt.MqttError as exc:
-            logger.warning(
-                "%s lost its connection (%s), retrying", device.device_id, exc
-            )
+            logger.warning("%s lost its connection (%s), retrying", device.device_id, exc)
             await asyncio.sleep(RETRY_SECONDS)
 
 
@@ -185,9 +169,7 @@ async def main() -> None:
     # Docker stops containers with SIGTERM. Turn that into a normal cancellation so
     # the devices can say goodbye. Windows does not support this, hence the check.
     if sys.platform != "win32":
-        asyncio.get_running_loop().add_signal_handler(
-            signal.SIGTERM, asyncio.current_task().cancel
-        )
+        asyncio.get_running_loop().add_signal_handler(signal.SIGTERM, asyncio.current_task().cancel)
     # TaskGroup runs all devices at once and cleans up the rest if one crashes.
     async with asyncio.TaskGroup() as group:
         for device in DEVICES:

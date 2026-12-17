@@ -81,15 +81,18 @@ jobs:
         run: docker compose up --build --detach --wait --wait-timeout 180
       - name: Readings travel from the simulator to the API
         run: |
+          api=http://localhost:8000
           for attempt in $(seq 1 30); do
-            online=$(curl -sf "http://localhost:8000/api/v1/devices?status=online" | jq length || echo 0)
-            echo "Attempt $attempt: $online of 5 devices online"
-            if [ "$online" = "5" ]; then break; fi
+            online=$(curl -sf "$api/api/v1/devices?status=online" | jq length || echo 0)
+            # The devices also upload buffered history, which takes a few seconds to store.
+            points=$(curl -sf "$api/api/v1/devices/cold-storage/history?range=1h" | jq '.points | length' || echo 0)
+            echo "Attempt $attempt: $online of 5 devices online, $points chart points"
+            if [ "$online" = "5" ] && [ "$points" -gt 10 ]; then break; fi
             sleep 2
           done
           test "$online" = "5"
-          curl -sf "http://localhost:8000/api/v1/devices/cold-storage/history?range=1h" | jq -e '.points | length > 10'
-          curl -sf http://localhost:8000/health | jq -e '.status == "ok"'
+          test "$points" -gt 10
+          curl -sf "$api/health" | jq -e '.status == "ok"'
       - name: The dashboard is served and reaches the API through nginx
         run: |
           curl -sf http://localhost:3000 | grep -q "<title>EdgeHub</title>"
