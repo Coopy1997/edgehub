@@ -1,0 +1,8 @@
+# Runtime dependencies, pinned so every build installs the same versions.
+fastapi==0.168.3
+uvicorn[standard]==0.58.0
+sqlalchemy[asyncio]==2.1.10
+asyncpg==0.32.0
+alembic==1.20.1
+pydantic-settings==2.16.4
+aiomqtt==2.5.1
