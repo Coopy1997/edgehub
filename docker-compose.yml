@@ -1,0 +1,110 @@
+# Start everything:  docker compose up --build
+# Dashboard:         http://localhost:3000
+# API docs:          http://localhost:8000/docs
+#
+# ${NAME:-default} means: use NAME from .env if it is set, otherwise the default.
+
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-edgehub}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-edgehub}
+      POSTGRES_DB: ${POSTGRES_DB:-edgehub}
+    volumes:
+      # A named volume outlives the container, so the data survives a restart.
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  mosquitto:
+    image: eclipse-mosquitto:2.0
+    command: ["sh", "/start.sh"]
+    environment:
+      MQTT_USERNAME: ${MQTT_USERNAME:-edgehub}
+      MQTT_PASSWORD: ${MQTT_PASSWORD:-edgehub}
+    ports:
+      - "${MQTT_BIND:-127.0.0.1}:1883:1883"
+    volumes:
+      - ./mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      - ./mosquitto/start.sh:/start.sh:ro
+      - mosquitto-data:/mosquitto/data
+    healthcheck:
+      # Publishing a message proves that the broker runs and the login works.
+      test: ["CMD-SHELL", "mosquitto_pub -u $$MQTT_USERNAME -P $$MQTT_PASSWORD -t edgehub/health -m ok"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    restart: unless-stopped
+
+  backend:
+    build: ./backend
+    environment:
+      # Inside the Compose network, a service name works as a hostname.
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-edgehub}:${POSTGRES_PASSWORD:-edgehub}@db:5432/${POSTGRES_DB:-edgehub}
+      MQTT_HOST: mosquitto
+      MQTT_USERNAME: ${MQTT_USERNAME:-edgehub}
+      MQTT_PASSWORD: ${MQTT_PASSWORD:-edgehub}
+      DEVICE_OFFLINE_AFTER_SECONDS: ${DEVICE_OFFLINE_AFTER_SECONDS:-15}
+      CORS_ORIGINS: ${CORS_ORIGINS:-}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    ports:
+      - "127.0.0.1:8000:8000"
+    depends_on:
+      # "healthy", not merely "started": PostgreSQL needs a moment before it accepts
+      # connections, and the migrations would fail if they ran too early.
+      db:
+        condition: service_healthy
+      mosquitto:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    restart: unless-stopped
+
+  simulator:
+    build: ./simulator
+    environment:
+      API_URL: http://backend:8000
+      MQTT_HOST: mosquitto
+      MQTT_USERNAME: ${MQTT_USERNAME:-edgehub}
+      MQTT_PASSWORD: ${MQTT_PASSWORD:-edgehub}
+      SIM_INTERVAL_SECONDS: ${SIM_INTERVAL_SECONDS:-3}
+      SIM_DROPOUT_CHANCE: ${SIM_DROPOUT_CHANCE:-0.004}
+      SIM_BACKFILL_HOURS: ${SIM_BACKFILL_HOURS:-6}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+
+  frontend:
+    build: ./frontend
+    ports:
+      - "127.0.0.1:3000:8080"
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # Not started by default. Run with:  docker compose run --rm --build tests
+  tests:
+    profiles: ["test"]
+    build:
+      context: ./backend
+      target: test
+    environment:
+      TEST_DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-edgehub}:${POSTGRES_PASSWORD:-edgehub}@db:5432/edgehub_test
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  db-data:
+  mosquitto-data:
