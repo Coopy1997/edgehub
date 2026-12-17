@@ -8,7 +8,7 @@ devices are online and how their readings change over time.
 
 ![EdgeHub dashboard](docs/dashboard.jpg)
 
-**Live demo:** https://edgehub-dashboard.vercel.app. The demo is the dashboard only, with readings
+**Live demo:** https://edgehub-two.vercel.app. The demo is the dashboard only, with readings
 simulated in the browser ([why](#the-hosted-demo)). Run the project locally for the real pipeline.
 
 ## Contents

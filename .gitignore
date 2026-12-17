@@ -23,3 +23,6 @@ firmware/esp32/edgehub_esp32/config.h
 
 # Personal interview notes, kept out of the repository on purpose
 INTERVIEW_PREP.md
+
+.vercel
+.env*
