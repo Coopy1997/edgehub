@@ -27,8 +27,7 @@ async def create_device(session: AsyncSession, data: DeviceCreate) -> DeviceOut:
     try:
         await session.commit()
     except IntegrityError as exc:
-        # We do not check "does it exist?" first: two simultaneous requests could
-        # both see "no" and both insert. The UNIQUE constraint cannot be raced.
+        # Let the unique constraint handle concurrent registrations.
         await session.rollback()
         raise DeviceAlreadyExistsError(data.device_id) from exc
     await session.refresh(device)  # loads created_at, which PostgreSQL filled in
@@ -59,7 +58,7 @@ async def list_devices(
     )
     query = (
         select(Device, latest.c.temperature, latest.c.humidity, latest.c.recorded_at)
-        # LEFT JOIN, so devices that have never sent a reading are still listed.
+        # Include devices without readings.
         .outerjoin(latest, true())
         .order_by(Device.name, Device.id)
         .limit(limit)
@@ -90,7 +89,7 @@ async def get_device_details(session: AsyncSession, device_id: str) -> DeviceOut
 
 async def update_device(session: AsyncSession, device_id: str, data: DeviceUpdate) -> DeviceOut:
     device = await get_device(session, device_id)
-    # exclude_unset separates "not sent" (leave alone) from "sent as null" (clear it).
+    # Preserve fields omitted from PATCH; explicit null clears a field.
     for field, value in data.model_dump(exclude_unset=True).items():
         setattr(device, field, value)
     await session.commit()
@@ -119,7 +118,6 @@ async def mark_silent_devices_offline(
 ) -> list[str]:
     """Mark every device that has gone quiet as offline, and return their ids."""
     cutoff = datetime.now(UTC) - timedelta(seconds=offline_after_seconds)
-    # One UPDATE for all devices. RETURNING tells us which rows actually changed.
     changed = await session.scalars(
         update(Device)
         .where(Device.is_online, Device.last_seen_at < cutoff)
