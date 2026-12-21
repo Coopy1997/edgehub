@@ -28,7 +28,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     Both tasks share one event loop with the HTTP API. That works because they spend
     nearly all their time waiting for the network or the database, not computing.
     """
-    # Keep references to the tasks: asyncio may discard a task nobody refers to.
+    # Retain task references for shutdown.
     tasks = [
         asyncio.create_task(app.state.mqtt_consumer.run(), name="mqtt-consumer"),
         asyncio.create_task(
@@ -57,8 +57,7 @@ app = FastAPI(
 )
 app.state.mqtt_consumer = MqttConsumer(settings, SessionFactory)
 
-# Browsers block cross-origin requests unless the API allows them. With Docker
-# Compose, nginx serves both from one origin, so this list is normally empty.
+# Compose serves the dashboard and API from the same origin.
 if settings.cors_origin_list:
     app.add_middleware(
         CORSMiddleware,
@@ -69,6 +68,5 @@ if settings.cors_origin_list:
 
 register_error_handlers(app)
 app.include_router(health.router)
-# A version in the path lets a future v2 exist without breaking current clients.
 app.include_router(devices.router, prefix="/api/v1")
 app.include_router(readings.router, prefix="/api/v1")
