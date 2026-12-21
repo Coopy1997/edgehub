@@ -31,7 +31,6 @@ async def run_status_monitor(
                         offline_after_seconds,
                     )
         except Exception:
-            # A short database outage must not end this loop for good.
+            # Retry after transient database failures.
             logger.exception("Status check failed, will try again")
-        # asyncio.sleep lets other work run meanwhile. time.sleep would freeze the API.
         await asyncio.sleep(check_every_seconds)
