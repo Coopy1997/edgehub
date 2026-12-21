@@ -37,9 +37,8 @@ class MqttConsumer:
             await asyncio.sleep(self._settings.mqtt_reconnect_seconds)
 
     async def _listen(self) -> None:
-        # A fixed client id with clean_session=False gives us a persistent session:
-        # while the backend restarts, the broker queues QoS 1 messages for us.
-        # The catch is that a client id must be unique, so run only one backend.
+        # Persistent session queues QoS 1 messages across restarts.
+        # Only one consumer can use this client ID.
         async with aiomqtt.Client(
             hostname=self._settings.mqtt_host,
             port=self._settings.mqtt_port,
@@ -53,7 +52,6 @@ class MqttConsumer:
             self.connected = True
             logger.info("Connected to MQTT broker at %s", self._settings.mqtt_host)
 
-            # While this waits for the next message, the event loop serves HTTP requests.
             async for message in client.messages:
                 await handle_message(
                     str(message.topic), bytes(message.payload), self._session_factory
