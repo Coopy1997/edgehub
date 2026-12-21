@@ -31,9 +31,7 @@ async def handle_message(
     try:
         async with session_factory() as session:
             if kind == STATUS:
-                # "online" needs no action. The broker stores status messages and
-                # replays them when we reconnect, so "online" could be old news.
-                # Only a fresh reading proves that a device is alive.
+                # Retained online messages may be stale; require fresh telemetry.
                 if payload == b"offline":
                     await mark_offline(session, device_id)
                 return
@@ -48,7 +46,7 @@ async def handle_message(
         )
         logger.warning("Rejected reading from %s: %s", device_id, problems)
     except DeviceNotFoundError:
-        # Devices must be registered first, so strangers cannot fill the database.
+        # Ignore telemetry until the device is registered.
         logger.warning("Ignoring message from unregistered device %s", device_id)
     except Exception:
         logger.exception("Could not process message from %s", device_id)
