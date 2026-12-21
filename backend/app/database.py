@@ -12,12 +12,10 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 
 from app.config import get_settings
 
-# pool_pre_ping tests a connection before using it, so a database restart does not
-# leave us handing out dead connections.
+# Check pooled connections after database restarts.
 engine = create_async_engine(get_settings().database_url, pool_pre_ping=True)
 
-# expire_on_commit=False: by default SQLAlchemy reloads objects after a commit. In
-# async code that hidden reload would raise an error, so we switch it off.
+# Avoid implicit async reloads after commit.
 SessionFactory = async_sessionmaker(engine, expire_on_commit=False)
 
 
@@ -27,5 +25,4 @@ async def get_session() -> AsyncIterator[AsyncSession]:
         yield session
 
 
-# Routes write `session: SessionDep`, and tests can swap in a different database.
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
