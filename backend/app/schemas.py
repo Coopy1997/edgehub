@@ -11,8 +11,7 @@ from typing import Annotated
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints, field_validator
 
-# Lowercase letters, digits and hyphens only. Besides looking tidy, this blocks the
-# characters that are special in MQTT topics: "/", "+" and "#".
+# Exclude MQTT topic separators and wildcards from device IDs.
 DeviceId = Annotated[str, StringConstraints(pattern=r"^[a-z0-9][a-z0-9-]{1,62}$")]
 ShortText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
 
@@ -35,7 +34,7 @@ class DeviceUpdate(BaseModel):
     @field_validator("name")
     @classmethod
     def name_cannot_be_null(cls, value: str | None) -> str:
-        # Runs only when "name" was sent, so leaving it out is still fine.
+        # Omitted fields are allowed; explicit null is not.
         if value is None:
             raise ValueError("name cannot be null")
         return value
@@ -48,7 +47,6 @@ class LatestReading(BaseModel):
 
 
 class DeviceOut(BaseModel):
-    # Lets Pydantic read attributes from an ORM object, not only from a dict.
     model_config = ConfigDict(from_attributes=True)
 
     device_id: str
@@ -117,15 +115,13 @@ class TelemetryPayload(BaseModel):
 
     temperature: float = Field(ge=-60, le=150, description="Degrees Celsius")
     humidity: float = Field(ge=0, le=100, description="Relative humidity in percent")
-    # Optional, because a simple microcontroller may not know the time.
-    # AwareDatetime rejects timestamps that have no timezone.
+    # Some devices have no clock; supplied timestamps must include a timezone.
     timestamp: AwareDatetime | None = None
 
     @field_validator("timestamp")
     @classmethod
     def not_in_the_future(cls, value: datetime | None) -> datetime | None:
-        # Allow a little clock drift. A device with a badly wrong clock would
-        # otherwise appear to have the "latest" reading for years.
+        # Allow clock drift without letting future readings skew history.
         if value is not None and value > datetime.now(UTC) + timedelta(minutes=1):
             raise ValueError("timestamp is in the future")
         return value
